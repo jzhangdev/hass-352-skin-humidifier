@@ -25,3 +25,7 @@ template:
       state: "{{ state_attr('humidifier.352_skin_humidifier', 'current_temperature')}}"
 ```
 
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
