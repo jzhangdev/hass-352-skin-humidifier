@@ -38,5 +38,58 @@
         }
       }
     }
+  },
+  "entity": {
+    "fan": {
+      "fan": {
+        "name": "风扇"
+      }
+    },
+    "number": {
+      "wind_speed": {
+        "name": "风速档位"
+      }
+    },
+    "switch": {
+      "screen_switch": {
+        "name": "屏幕灯光"
+      },
+      "child_lock": {
+        "name": "童锁"
+      },
+      "air_drying": {
+        "name": "滤网风干"
+      },
+      "standby_sensor": {
+        "name": "待机传感器常开"
+      },
+      "smart_mode": {
+        "name": "智感模式"
+      },
+      "ions": {
+        "name": "负离子"
+      },
+      "ptc": {
+        "name": "辅热"
+      },
+      "heat_switch": {
+        "name": "加热"
+      },
+      "sterilize": {
+        "name": "除菌"
+      },
+      "voice_switch": {
+        "name": "提示音"
+      },
+      "sleep_mode": {
+        "name": "休眠模式"
+      },
+      "enhanced_mode": {
+        "name": "增强模式"
+      },
+      "extremely_clean": {
+        "name": "深度清洁"
+      }
+    }
   }
 }

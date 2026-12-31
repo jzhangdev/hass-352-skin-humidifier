@@ -29,8 +29,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import SkinHumidifierCoordinator
-
-DOMAIN = "352_skin_humidifier"
+from .const import DOMAIN, HUMIDITY_KEYS, PM25_KEYS, TEMPERATURE_KEYS, WIND_SPEED_KEYS
+from .tsl import extract_property_value
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,7 +44,7 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
     ThreeFiveTwoSensorDescription(
         key="pm25",
         name="PM2.5",
-        property_keys=("PM25", "pm25", "pm2_5", "PM2_5"),
+        property_keys=PM25_KEYS,
         device_class=SensorDeviceClass.PM25,
         native_unit_of_measurement=_UG_M3,
         state_class=SensorStateClass.MEASUREMENT,
@@ -52,7 +52,7 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
     ThreeFiveTwoSensorDescription(
         key="temperature",
         name="Temperature",
-        property_keys=("CurrentTemperature", "currentTemperature", "temperature"),
+        property_keys=TEMPERATURE_KEYS,
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
@@ -60,7 +60,7 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
     ThreeFiveTwoSensorDescription(
         key="humidity",
         name="Humidity",
-        property_keys=("RelativeHumidity", "relativeHumidity", "humidity"),
+        property_keys=HUMIDITY_KEYS,
         device_class=SensorDeviceClass.HUMIDITY,
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -99,9 +99,16 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
     ThreeFiveTwoSensorDescription(
         key="wind_speed",
         name="Wind Speed",
-        property_keys=("WindSpeed", "windspeed"),
+        property_keys=WIND_SPEED_KEYS,
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:fan",
+    ),
+    ThreeFiveTwoSensorDescription(
+        key="air_volume",
+        name="Air Volume",
+        property_keys=("WindValue",),
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:weather-windy",
     ),
     ThreeFiveTwoSensorDescription(
         key="surplus_water",
@@ -110,6 +117,22 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:water-percent",
+    ),
+    ThreeFiveTwoSensorDescription(
+        key="finished_water_tds",
+        name="Pure Water TDS",
+        property_keys=("FinishedWaterTDS",),
+        native_unit_of_measurement=_PPM,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:water-check",
+    ),
+    ThreeFiveTwoSensorDescription(
+        key="raw_water_tds",
+        name="Raw Water TDS",
+        property_keys=("RawWaterTDS",),
+        native_unit_of_measurement=_PPM,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:water-outline",
     ),
     ThreeFiveTwoSensorDescription(
         key="filter_1_life",
@@ -139,15 +162,7 @@ SENSOR_DESCRIPTIONS: tuple[ThreeFiveTwoSensorDescription, ...] = (
 
 
 def _extract_value(properties: dict[str, Any], keys: tuple[str, ...]) -> Any:
-    for key in keys:
-        if key not in properties:
-            continue
-        raw = properties[key]
-        if isinstance(raw, dict) and "value" in raw:
-            return raw["value"]
-        if raw is not None:
-            return raw
-    return None
+    return extract_property_value(properties, *keys)
 
 
 def _has_any_key(properties: dict[str, Any], keys: tuple[str, ...]) -> bool:
@@ -202,4 +217,14 @@ class ThreeFiveTwoSensor(CoordinatorEntity[SkinHumidifierCoordinator], SensorEnt
     def native_value(self) -> Any:
         if self.coordinator.data is None:
             return None
-        return _extract_value(self.coordinator.data.properties, self.entity_description.property_keys)
+        val = _extract_value(self.coordinator.data.properties, self.entity_description.property_keys)
+        if val is None:
+            return None
+        if self.entity_description.key in ("finished_water_tds", "raw_water_tds"):
+            if str(val).strip() in ("", "65535"):
+                return None
+            try:
+                return int(float(val))
+            except (TypeError, ValueError):
+                return None
+        return val

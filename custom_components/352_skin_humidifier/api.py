@@ -34,6 +34,7 @@ from .const import (
     get_default_iot_app_key,
     get_default_iot_app_secret,
 )
+from .tsl import DeviceSchema
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -658,11 +659,14 @@ class IoTApiClient:
         path: str,
         params: dict[str, Any],
         include_iot_id: bool = True,
+        api_version: str | None = None,
     ) -> Any:
         """Issue an IoT API request with iotToken in request.iotToken (IoTCredentialProviderImpl)."""
         for attempt in range(2):
             payload = {"iotId": self.iot_id, **params} if (include_iot_id and self.iot_id) else params
-            version = "1.0.2" if path.startswith("/uc/") or path.startswith("/thing/") else self.api_version
+            version = api_version or (
+                "1.0.2" if path.startswith("/uc/") or path.startswith("/thing/") else self.api_version
+            )
             request_id = _signed_request_id()
             body = _iot_request_body(payload, version, request_id, iot_token=str(self.token) if self.token else None)
             headers: dict[str, str] = {}
@@ -697,6 +701,13 @@ class IoTApiClient:
         raise RuntimeError("IoT API request could not be authenticated")
     async def get_state(self) -> DeviceStatusResponse:
         return await self._request("/thing/properties/get", {})
+    async def get_tsl(self) -> dict[str, Any] | None:
+        """Fetch the Aliyun IoT Thing Specification Language (TSL) schema."""
+        result = await self._request_raw("/thing/tsl/get", {}, api_version="1.0.4")
+        if isinstance(result, dict):
+            data = result.get("data", result)
+            return data if isinstance(data, dict) else result
+        return None
     async def set_properties(self, items: dict[str, Any]) -> DeviceStatusResponse:
         return await self._request("/thing/properties/set", {"items": items})
     async def invoke(self, identifier: str, args: dict[str, Any]) -> DeviceStatusResponse:
@@ -791,6 +802,8 @@ class SkinHumidifierCoordinator(DataUpdateCoordinator):
         self._session: aiohttp.ClientSession | None = None
         self.client: LegacyApiClient | IoTApiClient | MqttClient | None = None
         self.transport = Transport(config.get("transport", Transport.LEGACY_API))
+        self.schema: DeviceSchema = DeviceSchema()
+        self._schema_loaded = False
         super().__init__(
             hass,
             _LOGGER,
@@ -827,6 +840,29 @@ class SkinHumidifierCoordinator(DataUpdateCoordinator):
                 "Aliyun IoT credentials require an IoT token or device credentials."
             )
         return await self.client.login()
+    async def async_load_schema(self) -> DeviceSchema:
+        """Fetch and cache the Aliyun TSL schema once per coordinator lifecycle."""
+        if self._schema_loaded:
+            return self.schema
+        self._schema_loaded = True
+        if not isinstance(self.client, IoTApiClient) or not self.client.iot_id:
+            return self.schema
+        try:
+            tsl_payload = await self.client.get_tsl()
+            if tsl_payload is not None:
+                self.schema = DeviceSchema.from_tsl_payload(tsl_payload)
+                _LOGGER.debug(
+                    "Loaded TSL schema for %s: %d properties (target_humidity=%s, wind_speed=%s, work_mode=%s)",
+                    self.client.iot_id,
+                    len(self.schema.properties),
+                    self.schema.target_humidity_spec().identifier if self.schema.target_humidity_spec() else None,
+                    self.schema.wind_speed_spec().identifier if self.schema.wind_speed_spec() else None,
+                    self.schema.work_mode_spec().identifier if self.schema.work_mode_spec() else None,
+                )
+        except Exception as err:
+            _LOGGER.debug("Failed to load TSL schema for %s (%s); using runtime property fallback", self.client.iot_id, err)
+        return self.schema
+
     async def _async_update_data(self) -> DeviceStatusResponse:
         if not self.client:
             await self.async_setup()
@@ -835,7 +871,10 @@ class SkinHumidifierCoordinator(DataUpdateCoordinator):
         if isinstance(self.client, IoTApiClient) and self.client.token_expires_at:
             if self.client.token_expires_at <= time.time() + 60:
                 await self.client.reauthenticate()
-        return await self.client.get_state()
+        state = await self.client.get_state()
+        if not self._schema_loaded:
+            await self.async_load_schema()
+        return state
     async def async_set_properties(self, items: dict[str, Any]) -> None:
         if not self.client:
             await self.async_setup()
