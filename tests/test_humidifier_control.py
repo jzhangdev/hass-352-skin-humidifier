@@ -32,6 +32,7 @@ def _install_ha_stubs() -> None:
         HUMIDIFIER = "humidifier"
         FAN = "fan"
         NUMBER = "number"
+        SELECT = "select"
         SWITCH = "switch"
         SENSOR = "sensor"
 
@@ -139,6 +140,14 @@ def _install_ha_stubs() -> None:
     num_mod.NumberEntity = NumberEntity
     num_mod.NumberMode = NumberMode
 
+    # Select stubs
+    sel_mod = types.ModuleType("homeassistant.components.select")
+
+    class SelectEntity:
+        pass
+
+    sel_mod.SelectEntity = SelectEntity
+
     # Switch stubs
     sw_mod = types.ModuleType("homeassistant.components.switch")
 
@@ -202,6 +211,7 @@ def _install_ha_stubs() -> None:
             "homeassistant.components.humidifier.const": hum_const,
             "homeassistant.components.fan": fan_mod,
             "homeassistant.components.number": num_mod,
+            "homeassistant.components.select": sel_mod,
             "homeassistant.components.switch": sw_mod,
             "homeassistant.components.sensor": sen_mod,
         }
@@ -218,7 +228,7 @@ def _load_integration():
     sys.modules[pkg_name] = pkg
 
     mods = {}
-    for name in ("const", "tsl", "api", "humidifier", "fan", "number", "switch", "sensor", "__init__"):
+    for name in ("const", "tsl", "api", "humidifier", "fan", "number", "select", "switch", "sensor", "__init__"):
         fqn = f"{pkg_name}.{name}" if name != "__init__" else pkg_name
         spec = importlib.util.spec_from_file_location(fqn, f"{base_dir}/{name}.py")
         mod = importlib.util.module_from_spec(spec)
@@ -296,6 +306,7 @@ async def main() -> None:
     hum_mod = mods["humidifier"]
     fan_mod = mods["fan"]
     num_mod = mods["number"]
+    sel_mod = mods["select"]
     sw_mod = mods["switch"]
     sen_mod = mods["sensor"]
 
@@ -398,7 +409,7 @@ async def main() -> None:
     await wind_num.async_set_native_value(10.0)  # clamped to 6
     assert h301_coord.sent[-1] == {"WindSpeed": 6}
 
-    # Fan entity
+    # Fan entity (pure power + speed slider without preset_modes to keep HomeKit clean)
     fan_entities = []
     await fan_mod.async_setup_entry(None, h301_entry, fan_entities.extend)
     assert len(fan_entities) == 1
@@ -406,7 +417,7 @@ async def main() -> None:
     assert fan.speed_count == 6
     assert fan.is_on is True
     assert fan.percentage == 100  # WindSpeed was set to 6 above
-    assert fan.preset_modes == ["自动", "睡眠", "手动"]
+    assert not (fan._attr_supported_features & sys.modules["homeassistant.components.fan"].FanEntityFeature.PRESET_MODE)
     await fan.async_set_percentage(50)  # 50% of 6 levels -> level 3
     assert h301_coord.sent[-1] == {"WindSpeed": 3}
     await fan.async_set_percentage(0)  # 0% -> power off
@@ -414,8 +425,15 @@ async def main() -> None:
     assert fan.is_on is False and fan.percentage == 0
     await fan.async_set_percentage(100)  # from off -> turn on + set wind speed
     assert h301_coord.sent[-1] == {"WindSpeed": 6, "PowerSwitch": 1}
-    await fan.async_set_preset_mode("睡眠")
+
+    # WorkMode Select entity
+    sel_entities = []
+    await sel_mod.async_setup_entry(None, h301_entry, sel_entities.extend)
+    assert len(sel_entities) == 1
+    assert sel_entities[0]._attr_options == ["自动", "睡眠", "手动"]
+    await sel_entities[0].async_select_option("睡眠")
     assert h301_coord.sent[-1] == {"WorkMode": 1}
+    assert sel_entities[0].current_option == "睡眠"
 
     # Switch entities (known + dynamic TSL boolean, excluding PowerSwitch/ResetFilter/_sys_flag)
     sw_entities = []
@@ -484,15 +502,18 @@ async def main() -> None:
         tsl_payload=None,
     )
     air_entry = FakeEntry("X66C 空气净化器", "352:x66-iot", air_coord)
-    air_hums, air_fans, air_nums, air_sws = [], [], [], []
+    air_hums, air_fans, air_nums, air_sels, air_sws = [], [], [], [], []
     await hum_mod.async_setup_entry(None, air_entry, air_hums.extend)
     await fan_mod.async_setup_entry(None, air_entry, air_fans.extend)
     await num_mod.async_setup_entry(None, air_entry, air_nums.extend)
+    await sel_mod.async_setup_entry(None, air_entry, air_sels.extend)
     await sw_mod.async_setup_entry(None, air_entry, air_sws.extend)
     assert len(air_hums) == 0, "Pure air purifier should not create humidifier entity"
-    assert len(air_fans) == 1 and len(air_nums) == 1
-    assert air_fans[0].preset_modes == ["auto", "manual", "sleep"]
-    assert air_fans[0].preset_mode == "manual"
+    assert len(air_fans) == 1 and len(air_nums) == 1 and len(air_sels) == 1
+    assert air_sels[0]._attr_options == ["auto", "manual", "sleep"]
+    assert air_sels[0].current_option == "manual"
+    await air_sels[0].async_select_option("sleep")
+    assert air_coord.sent[-1] == {"mode": 3}
     await air_fans[0].async_set_percentage(80)
     assert air_coord.sent[-1] == {"windspeed": 4}
     await air_fans[0].async_turn_off()
@@ -551,8 +572,8 @@ async def main() -> None:
     assert stepless_coord.sent[-1] == {"WindSpeed": 75}
     print("stepless wind speed ok")
 
-    # 8. Verify PLATFORMS includes all 5 platforms
-    assert len(mods["__init__"].PLATFORMS) == 5
+    # 8. Verify PLATFORMS includes all 6 platforms
+    assert len(mods["__init__"].PLATFORMS) == 6
     print("all control tests ok")
 
 

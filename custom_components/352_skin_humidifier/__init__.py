@@ -11,6 +11,7 @@ PLATFORMS = [
     Platform.HUMIDIFIER,
     Platform.FAN,
     Platform.NUMBER,
+    Platform.SELECT,
     Platform.SWITCH,
     Platform.SENSOR,
 ]
