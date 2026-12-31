@@ -1,112 +1,117 @@
-"""Platform for 352 skin humidifier integration."""
+"""Home Assistant humidifier entity for 352 Life devices."""
 from __future__ import annotations
 
-from homeassistant.components.humidifier import (
-    HumidifierEntity,
-    HumidifierEntityFeature,
-)
+from homeassistant.components.humidifier import HumidifierEntity, HumidifierEntityFeature
 from homeassistant.components.humidifier.const import HumidifierAction
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.config_entries import ConfigEntry
 
 from .api import DeviceStatusResponse, SkinHumidifierCoordinator
-from .const import HumidifierConf, HumidifierMode, HumidityLimit
+from .const import HumidifierConf, HumidifierMode, MAX_HUMIDITY, MIN_HUMIDITY
+
+DOMAIN = "352_skin_humidifier"
 
 
-async def async_setup_platform(
-    hass: HomeAssistant,
-    config: ConfigType,
-    add_entities: AddEntitiesCallback,
-    discovery_info: DiscoveryInfoType,
-):
-    """Async setup entity."""
-    name = config[HumidifierConf.NAME]
-    device_id = config[HumidifierConf.DEVICE_ID]
-    token = config[HumidifierConf.TOKEN]
-    coordinator = SkinHumidifierCoordinator(hass, device_id=device_id, token=token)
+def _value(properties: dict, *names: str):
+    for name in names:
+        value = properties.get(name)
+        if isinstance(value, dict) and "value" in value:
+            return value["value"]
+        if value is not None:
+            return value
+    return None
+
+
+async def async_setup_platform(hass: HomeAssistant, config: ConfigType, add_entities: AddEntitiesCallback, discovery_info: DiscoveryInfoType) -> None:
+    coordinator = SkinHumidifierCoordinator(hass, dict(config))
+    await coordinator.async_setup()
     await coordinator.async_config_entry_first_refresh()
-    add_entities([SkinHumidifier(coordinator, name)])
+    add_entities([SkinHumidifier(coordinator, str(config.get(HumidifierConf.NAME, "352 Life")))])
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Create the entity for a config entry."""
+    coordinator: SkinHumidifierCoordinator = entry.runtime_data
+    async_add_entities([SkinHumidifier(coordinator, entry.title, entry.unique_id or entry.entry_id)])
 
 
 class SkinHumidifier(CoordinatorEntity, HumidifierEntity):
-    """352 skin humidifier entity."""
+    """A 352 humidifier backed by legacy API, IoT API, or MQTT."""
 
     _attr_has_entity_name = True
+    _attr_supported_features = HumidifierEntityFeature.MODES
+    _attr_available_modes = [mode.value for mode in HumidifierMode]
+    _attr_min_humidity = MIN_HUMIDITY
+    _attr_max_humidity = MAX_HUMIDITY
 
-    def __init__(self, coordinator, name) -> None:
-        """Initialize entity."""
+    def __init__(self, coordinator: SkinHumidifierCoordinator, name: str, unique_id: str | None = None) -> None:
         super().__init__(coordinator)
-        self._attr_is_on = False
         self._attr_name = name
-        self._attr_supported_features = HumidifierEntityFeature(1)
-        self._attr_available_modes = [
-            HumidifierMode.AUTO,
-            HumidifierMode.COMFORT,
-            HumidifierMode.SLEEP,
-            HumidifierMode.HUMIDITY_FIRST,
-            HumidifierMode.WIND_SPEED_FIRST,
-        ]
+        device_id = str(coordinator.config.get("iot_id") or coordinator.config.get("device_id") or name)
+        self._attr_unique_id = unique_id or f"352:{device_id}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, device_id)},
+            name=name,
+            manufacturer="352",
+            model=str(coordinator.config.get("product_name") or coordinator.config.get("product_key") or "352 Humidifier"),
+        )
+        self._attr_is_on = False
         self._attr_mode = None
         self._attr_action = HumidifierAction.OFF
         self._attr_current_humidity = None
         self._attr_target_humidity = None
         self._attr_current_temperature = None
+        self._attr_pm25 = None
+        if coordinator.data is not None:
+            self._sync_from_data(coordinator.data)
+
+    def _sync_from_data(self, response: DeviceStatusResponse) -> None:
+        props = response.properties
+        self._attr_is_on = bool(_value(props, "PowerSwitch", "powerSwitch", "PowerState", "powerstate"))
+        self._attr_current_humidity = _value(props, "RelativeHumidity", "relativeHumidity", "humidity")
+        target = _value(props, "SetHumidity", "targetHumidity", "TargetHumidity", "humidityTarget")
+        self._attr_target_humidity = int(round(target)) if isinstance(target, (int, float)) and target > 0 else None
+        work_mode = _value(props, "WorkMode", "workMode", "DeviceMode")
+        if isinstance(work_mode, int) and 1 <= work_mode <= len(self.available_modes):
+            self._attr_mode = self.available_modes[work_mode - 1]
+        self._attr_current_temperature = _value(props, "CurrentTemperature", "currentTemperature", "temperature")
+        self._attr_pm25 = _value(props, "PM25", "pm25", "pm2_5", "PM2_5")
+        self._attr_action = HumidifierAction.HUMIDIFYING if self._attr_is_on else HumidifierAction.OFF
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        device: DeviceStatusResponse = self.coordinator.data
-        device_property = device.data["property"]
-        self._attr_is_on = bool(device_property["PowerSwitch"]["value"])
-        self._attr_current_humidity = device_property["RelativeHumidity"]["value"]
-        self._attr_target_humidity = device_property["targetHumidity"]["value"]
-        # 1: Auto, 2: Comfort, 3: Sleep, 4: Humidity First, 5: Wind speed first
-        self._attr_mode = self.available_modes[device_property["WorkMode"]["value"] - 1]
-        self._attr_current_temperature = device_property["CurrentTemperature"]["value"]
+        if self.coordinator.data is not None:
+            self._sync_from_data(self.coordinator.data)
         self.async_write_ha_state()
 
-    @property
-    def name(self):
-        """Entity name."""
-        return self._attr_name
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.async_set_properties({"PowerSwitch": 1})
 
-    @property
-    def min_humidity(self):
-        """Return the minimum humidity."""
-        return HumidityLimit.MIN
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.async_set_properties({"PowerSwitch": 0})
 
-    @property
-    def max_humidity(self):
-        """Return the maximum humidity."""
-        return HumidityLimit.MAX
+    async def async_set_humidity(self, humidity: int) -> None:
+        props = self.coordinator.data.properties if self.coordinator.data else {}
+        key = "SetHumidity" if "SetHumidity" in props else "targetHumidity"
+        await self.coordinator.async_set_properties({key: humidity})
 
-    def turn_on(self):
-        """Turn the entity on."""
-        self._attr_is_on = True
-
-    def turn_off(self):
-        """Turn the entity off."""
-        self._attr_is_on = False
-
-    def set_mode(self, mode):
-        """Set new mode."""
-        self._attr_mode = mode
-
-    def set_humidity(self, humidity: int):
-        """Set new target humidity."""
-        self._attr_target_humidity = humidity
-
-    @property
-    def action(self):
-        """Return current status."""
-        if self._attr_is_on:
-            return HumidifierAction.HUMIDIFYING
-        else:
-            return HumidifierAction.OFF
+    async def async_set_mode(self, mode: str) -> None:
+        await self.coordinator.async_set_properties({"WorkMode": self.available_modes.index(mode) + 1})
 
     @property
     def extra_state_attributes(self):
-        """Return entity specific state attributes."""
-        return {"current_temperature": self._attr_current_temperature}
+        attrs = {
+            "current_temperature": self._attr_current_temperature,
+            "transport": self.coordinator.transport.value,
+        }
+        if self._attr_pm25 is not None:
+            attrs["pm25"] = self._attr_pm25
+        return attrs

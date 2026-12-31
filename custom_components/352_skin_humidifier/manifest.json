@@ -1,9 +1,11 @@
 {
   "domain": "352_skin_humidifier",
-  "name": "352 Skin Humidifier",
+  "name": "352 Life",
   "codeowners": ["@jzhangdev"],
-  "integration_type": "humidifier",
+  "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "version": "0.0.1",
-  "loggers": ["352_skin_humidifier"]
+  "config_flow": true,
+  "requirements": ["cryptography>=42.0.0", "paho-mqtt>=1.6.1"],
+  "version": "0.1.0",
+  "loggers": ["custom_components.352_skin_humidifier"]
 }

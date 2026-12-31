@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to 352 Life",
+        "description": "Enter your 352 account credentials. Devices linked to the account will be discovered automatically.",
+        "data": {
+          "username": "352 username",
+          "password": "352 password",
+          "area": "Country or area code"
+        }
+      },
+      "device": {
+        "title": "Choose a device",
+        "data": {
+          "device_id": "Device"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The username or password was rejected.",
+      "cannot_connect": "Could not connect to 352 Life.",
+      "no_devices": "No devices were found for this account.",
+      "unknown": "Unexpected error while setting up 352 Life."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aliyun IoT credentials",
+        "description": "Optional override for Aliyun IoT application credentials.",
+        "data": {
+          "iot_app_key": "Aliyun appKey",
+          "iot_app_secret": "Aliyun appSecret"
+        }
+      }
+    }
+  }
+}
