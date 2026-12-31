@@ -50,6 +50,11 @@
         "name": "Wind Speed"
       }
     },
+    "select": {
+      "work_mode": {
+        "name": "Work Mode"
+      }
+    },
     "switch": {
       "screen_switch": {
         "name": "Screen Light"

@@ -44,14 +44,7 @@ except ImportError:  # pragma: no cover - lightweight unit test fallback
         return offset + (high - offset) * (percentage / 100)
 
 from .api import SkinHumidifierCoordinator
-from .const import (
-    AIR_PURIFIER_MODES,
-    DOMAIN,
-    HUMIDIFIER_MODES,
-    POWER_SWITCH_KEYS,
-    WIND_SPEED_KEYS,
-    WORK_MODE_KEYS,
-)
+from .const import DOMAIN, POWER_SWITCH_KEYS, WIND_SPEED_KEYS
 from .tsl import extract_property_value
 
 
@@ -69,7 +62,11 @@ async def async_setup_entry(
 
 
 class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
-    """Fan control entity backed by a 352 device's wind speed and power properties."""
+    """Fan control entity backed by a 352 device's wind speed and power properties.
+
+    Intentionally omits preset_modes (exposed via HumidifierEntity and SelectEntity)
+    so HomeKit Bridge renders a clean power + speed slider without extra unnamed switches.
+    """
 
     _attr_has_entity_name = True
     _attr_translation_key = "fan"
@@ -90,24 +87,11 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
             sw_version=str(fw) if fw else None,
         )
 
-        is_humidifier = coordinator.schema.is_humidifier_device(coordinator.config, props)
-        fallback_modes = HUMIDIFIER_MODES if is_humidifier else AIR_PURIFIER_MODES
-        has_work_mode = (
-            coordinator.schema.work_mode_spec() is not None
-            or coordinator.schema.resolve_key(WORK_MODE_KEYS, props, rw_only=True) is not None
-        )
-        if has_work_mode:
-            self._value_to_mode, self._mode_to_value = coordinator.schema.mode_mappings(fallback_modes)
-        else:
-            self._value_to_mode, self._mode_to_value = {}, {}
-
         features = FanEntityFeature.SET_SPEED
         if hasattr(FanEntityFeature, "TURN_ON"):
             features |= FanEntityFeature.TURN_ON
         if hasattr(FanEntityFeature, "TURN_OFF"):
             features |= FanEntityFeature.TURN_OFF
-        if self._mode_to_value and hasattr(FanEntityFeature, "PRESET_MODE"):
-            features |= FanEntityFeature.PRESET_MODE
         self._attr_supported_features = features
 
     def _props(self) -> dict[str, Any]:
@@ -126,12 +110,6 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         return (
             self.coordinator.schema.resolve_key(WIND_SPEED_KEYS, self._props(), rw_only=True, default="WindSpeed")
             or "WindSpeed"
-        )
-
-    def _work_mode_key(self) -> str:
-        return (
-            self.coordinator.schema.resolve_key(WORK_MODE_KEYS, self._props(), rw_only=True, default="WorkMode")
-            or "WorkMode"
         )
 
     def _raw_wind_speed(self) -> int | float | None:
@@ -175,21 +153,6 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         clamped = max(speed_range[0], min(speed_range[1], raw))
         return int(ranged_value_to_percentage(speed_range, clamped))
 
-    @property
-    def preset_modes(self) -> list[str] | None:
-        return list(self._mode_to_value.keys()) if self._mode_to_value else None
-
-    @property
-    def preset_mode(self) -> str | None:
-        if not self._value_to_mode:
-            return None
-        val = extract_property_value(self._props(), self._work_mode_key(), *WORK_MODE_KEYS)
-        if isinstance(val, (int, float)) and float(val).is_integer():
-            return self._value_to_mode.get(int(val))
-        if isinstance(val, str) and val in self._mode_to_value:
-            return val
-        return None
-
     def _percentage_to_speed_value(self, percentage: int) -> int | float:
         active_levels, speed_range, step_v = self._speed_config()
         if active_levels is not None:
@@ -220,21 +183,12 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         **kwargs: Any,
     ) -> None:
         items: dict[str, Any] = {self._power_key(): 1}
-        if preset_mode is not None:
-            if preset_mode not in self._mode_to_value:
-                raise ValueError(f"Unsupported preset mode: {preset_mode}")
-            items[self._work_mode_key()] = self._mode_to_value[preset_mode]
         if percentage is not None and percentage > 0:
             items[self._wind_speed_key()] = self._percentage_to_speed_value(percentage)
         await self.coordinator.async_set_properties(items)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_set_properties({self._power_key(): 0})
-
-    async def async_set_preset_mode(self, preset_mode: str) -> None:
-        if preset_mode not in self._mode_to_value:
-            raise ValueError(f"Unsupported preset mode: {preset_mode}")
-        await self.coordinator.async_set_properties({self._work_mode_key(): self._mode_to_value[preset_mode]})
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

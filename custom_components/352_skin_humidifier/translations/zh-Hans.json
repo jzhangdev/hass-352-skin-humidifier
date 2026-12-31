@@ -50,6 +50,11 @@
         "name": "风速档位"
       }
     },
+    "select": {
+      "work_mode": {
+        "name": "工作模式"
+      }
+    },
     "switch": {
       "screen_switch": {
         "name": "屏幕灯光"
