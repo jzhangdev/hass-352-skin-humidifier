@@ -38,5 +38,58 @@
         }
       }
     }
+  },
+  "entity": {
+    "fan": {
+      "fan": {
+        "name": "Fan"
+      }
+    },
+    "number": {
+      "wind_speed": {
+        "name": "Wind Speed"
+      }
+    },
+    "switch": {
+      "screen_switch": {
+        "name": "Screen Light"
+      },
+      "child_lock": {
+        "name": "Child Lock"
+      },
+      "air_drying": {
+        "name": "Air Drying"
+      },
+      "standby_sensor": {
+        "name": "Standby Sensor"
+      },
+      "smart_mode": {
+        "name": "Smart Mode"
+      },
+      "ions": {
+        "name": "Negative Ions"
+      },
+      "ptc": {
+        "name": "Auxiliary Heat"
+      },
+      "heat_switch": {
+        "name": "Heating"
+      },
+      "sterilize": {
+        "name": "Sterilize"
+      },
+      "voice_switch": {
+        "name": "Sound"
+      },
+      "sleep_mode": {
+        "name": "Sleep Mode"
+      },
+      "enhanced_mode": {
+        "name": "Enhanced Mode"
+      },
+      "extremely_clean": {
+        "name": "Deep Clean"
+      }
+    }
   }
 }

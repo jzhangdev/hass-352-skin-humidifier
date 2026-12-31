@@ -7,7 +7,13 @@ from homeassistant.core import HomeAssistant
 
 from .api import SkinHumidifierCoordinator
 
-PLATFORMS = [Platform.HUMIDIFIER, Platform.SENSOR]
+PLATFORMS = [
+    Platform.HUMIDIFIER,
+    Platform.FAN,
+    Platform.NUMBER,
+    Platform.SWITCH,
+    Platform.SENSOR,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

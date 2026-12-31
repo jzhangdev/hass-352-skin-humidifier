@@ -137,6 +137,7 @@ https://api.link.aliyun.com<path>
 | `/thing/info/get` | `iotId` |
 | `/thing/properties/get` | `iotId` |
 | `/thing/properties/set` | `iotId`, `items` |
+| `/thing/tsl/get` | `iotId`（`apiVer = "1.0.4"`，获取设备完整物模型：属性读写权限、上下限与枚举映射） |
 | `/thing/service/invoke` | `iotId`, `identifier`, `args` |
 | `/thing/events/get` | `iotId` |
 | `/thing/extended/property/get` | `iotId`, `dataKey` |
@@ -275,7 +276,12 @@ product_name: "H520"
 ble_pid: "..."
 ```
 
-实体能力应由 `product_key` 和物模型属性决定。加湿器关注 `PowerSwitch`、`RelativeHumidity`、`targetHumidity`、`WorkMode`、`CurrentTemperature`。净水设备还可能有 `FinishedWaterTDS`、`RawWaterTDS`、滤芯寿命和水温属性。
+实体能力由阿里云物模型（`/thing/tsl/get`，`apiVer = "1.0.4"`）与运行时上报属性动态决定，适用于 352 全系加湿器、加湿净化一体机（如 H301）、空气净化器与净水器：
+
+- **加湿器实体（`humidifier`）**：具备加湿能力的机型自动创建；动态解析目标湿度键名（`SetHumidity` / `targetHumidity` / `TargetHumidity` 等）、上下限与 `WorkMode` 枚举。
+- **风速控制（`fan` + `number`）**：具备可写风速属性（`WindSpeed` / `windspeed` / `WindLevel` / `FanSpeed` 等）的机型同时创建风扇百分比控制实体（支持开关、风速百分比与模式）和风速档位滑块（直观设置档位数字），并按 TSL 档位范围或枚举自动适配。
+- **功能开关（`switch`）**：动态匹配已知开关（`ScreenSwitch`、`ChildLockSwitch`、`AirDringMode`、`StandbySensorSwitch`、`SmartModeSwitch`、`IonsSwitch`、`PTC`、`HeatSwitch`、`SterilizeSwitch`、`VoiceSwitch`、`SleepMode` 等），并自动暴露 TSL 中其他可写布尔开关。
+- **传感器（`sensor`）**：保留原有风速只读传感器，并按上报字段动态暴露 PM2.5、温湿度、空气质量、CO2、TVOC、甲醛、风量（`WindValue`）、剩余水量、滤芯寿命及净水器 TDS（`FinishedWaterTDS` / `RawWaterTDS`）。
 
 ## Home Assistant 实现建议
 

@@ -2,6 +2,8 @@
 from enum import StrEnum
 import os
 
+DOMAIN = "352_skin_humidifier"
+
 
 class HumidifierConf(StrEnum):
     """Configuration keys."""
@@ -51,7 +53,7 @@ class Transport(StrEnum):
 
 
 class HumidifierMode(StrEnum):
-    """352 humidifier modes."""
+    """Default 352 humidifier modes (fallback when TSL enum is unavailable)."""
 
     AUTO = "auto"
     COMFORT = "comfort"
@@ -60,10 +62,99 @@ class HumidifierMode(StrEnum):
     WIND_SPEED_FIRST = "Wind Speed First"
 
 
+class AirPurifierMode(StrEnum):
+    """Default 352 air purifier modes (fallback when TSL enum is unavailable)."""
+
+    AUTO = "auto"
+    MANUAL = "manual"
+    SLEEP = "sleep"
+
+
 HUMIDIFIER_MODES = [mode.value for mode in HumidifierMode]
+AIR_PURIFIER_MODES = [mode.value for mode in AirPurifierMode]
+
 MIN_HUMIDITY = 30
 MAX_HUMIDITY = 85
+DEFAULT_MIN_WIND_SPEED = 1
+DEFAULT_MAX_WIND_SPEED = 5
 DEFAULT_POLL_INTERVAL = 30
+
+# Canonical TSL / runtime property key candidate tuples (ordered by priority).
+POWER_SWITCH_KEYS: tuple[str, ...] = (
+    "PowerSwitch",
+    "powerSwitch",
+    "PowerState",
+    "powerstate",
+    "powerState",
+)
+HUMIDITY_KEYS: tuple[str, ...] = (
+    "RelativeHumidity",
+    "relativeHumidity",
+    "humidity",
+    "Humidity",
+)
+TARGET_HUMIDITY_KEYS: tuple[str, ...] = (
+    "SetHumidity",
+    "TargetHumidity",
+    "targetHumidity",
+    "humidityTarget",
+    "HumiditySet",
+    "setHumidity",
+)
+WIND_SPEED_KEYS: tuple[str, ...] = (
+    "WindSpeed",
+    "windspeed",
+    "windSpeed",
+    "WindLevel",
+    "windLevel",
+    "FanSpeed",
+    "fanSpeed",
+    "WindGear",
+    "windGear",
+    "Gear",
+)
+WORK_MODE_KEYS: tuple[str, ...] = (
+    "WorkMode",
+    "workMode",
+    "DeviceMode",
+    "deviceMode",
+    "mode",
+    "Mode",
+    "MX352_WorkMode",
+)
+TEMPERATURE_KEYS: tuple[str, ...] = (
+    "CurrentTemperature",
+    "currentTemperature",
+    "temperature",
+    "Temperature",
+)
+PM25_KEYS: tuple[str, ...] = ("PM25", "pm25", "pm2_5", "PM2_5")
+
+# Properties that strongly indicate humidification capability.
+HUMIDIFIER_INDICATOR_KEYS: tuple[str, ...] = (
+    *TARGET_HUMIDITY_KEYS,
+    "surplusWater",
+    "WaterShortage",
+    "AirDringMode",
+    "AirDryingMode",
+    "HumidificationFunction",
+)
+
+# Known Aliyun productKeys for 352 humidifiers & humidifier-purifier combos
+# extracted from com.mxchip.project352.constants.DeviceConstant.Device.
+HUMIDIFIER_PRODUCT_KEYS: frozenset[str] = frozenset(
+    {
+        "a13CscjWwrj",  # Humidifier_Skin / H70
+        "a1eLtLlIKYR",  # Humidifier_H301
+        "a16zslBlezp",  # Humidifier_HA400
+        "a1uIfk3g1ur",  # Humidifier_H500
+        "a17OodM0CuL",  # Humidifier_H520
+        "a1Jref2ui7k",  # H300
+        "a15fOklB1DA",  # Humidifier_H150
+        "a1tw2yfhNMG",  # Humidifier_H80
+        "a1CVFKMMJY4",  # Humidifier_H100
+    }
+)
 
 ENV_ACCOUNT_APP_ID = "HASS_352_ACCOUNT_APP_ID"
 ENV_IOT_APP_KEY = "HASS_352_IOT_APP_KEY"
