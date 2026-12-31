@@ -35,6 +35,16 @@ _EXCLUDED_DYNAMIC_SWITCH_NAMES = {
     "ResearchAllProperty",
     "ResearchAllFilter",
 }
+_EXCLUDED_DYNAMIC_SWITCH_SUBSTRINGS = (
+    "error",
+    "fault",
+    "alarm",
+    "alert",
+    "warning",
+    "depletion",
+    "shortage",
+    "fake",
+)
 
 
 def extract_property_value(properties: dict[str, Any], *names: str) -> Any:
@@ -421,9 +431,14 @@ class DeviceSchema:
         for spec in self.properties.values():
             if not spec.is_boolean_switch:
                 continue
-            if spec.identifier.lower() in excluded_lower:
+            low = spec.identifier.lower()
+            if low in excluded_lower:
                 continue
             if any(spec.identifier.startswith(prefix) for prefix in _EXCLUDED_DYNAMIC_SWITCH_PREFIXES):
+                continue
+            if any(token in low for token in _EXCLUDED_DYNAMIC_SWITCH_SUBSTRINGS):
+                continue
+            if low.endswith("err") or "err_" in low:
                 continue
             result.append(spec)
         return result
