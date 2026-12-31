@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "连接 352 Life",
+        "description": "输入 352 账号和密码，集成会自动发现该账号下的设备。",
+        "data": {
+          "username": "352 用户名（手机号）",
+          "password": "352 密码",
+          "area": "国家或地区代码"
+        }
+      },
+      "device": {
+        "title": "选择设备",
+        "data": {
+          "device_id": "设备"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "用户名或密码不正确。",
+      "cannot_connect": "无法连接 352 Life 服务。",
+      "no_devices": "此账号下没有发现设备。",
+      "unknown": "配置 352 Life 时发生未知错误。"
+    },
+    "abort": {
+      "already_configured": "该设备已配置。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "阿里云 IoT 凭据",
+        "description": "可选覆盖环境变量中的阿里云 IoT 应用凭据。",
+        "data": {
+          "iot_app_key": "阿里云 appKey",
+          "iot_app_secret": "阿里云 appSecret"
+        }
+      }
+    }
+  }
+}
