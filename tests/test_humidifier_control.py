@@ -311,6 +311,9 @@ async def main() -> None:
             {"identifier": "ChildLockSwitch", "name": "童锁", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "关", "1": "开"}}},
             {"identifier": "AirDringMode", "name": "滤网风干", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "关", "1": "开"}}},
             {"identifier": "CustomH301Toggle", "name": "抗菌模式", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "关", "1": "开"}}},
+            {"identifier": "FilterFakeError_1", "name": "非法滤芯1标识", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "正常", "1": "异常"}}},
+            {"identifier": "FilterErr_1", "name": "滤芯故障", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "正常", "1": "故障"}}},
+            {"identifier": "WaterShortage", "name": "缺水报警", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "正常", "1": "缺水"}}},
             {"identifier": "ResetFilter_1", "name": "复位滤芯", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "无", "1": "复位"}}},
             {"identifier": "_sys_flag", "name": "内部标志", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "0", "1": "1"}}},
         ]
