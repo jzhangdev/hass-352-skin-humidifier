@@ -15,6 +15,15 @@
         "data": {
           "device_id": "设备"
         }
+      },
+      "reauth_confirm": {
+        "title": "重新登录 352 Life",
+        "description": "您的 352 Life 登录会话已失效，请重新输入账号密码以恢复连接。",
+        "data": {
+          "username": "352 用户名（手机号）",
+          "password": "352 密码",
+          "area": "国家或地区代码"
+        }
       }
     },
     "error": {
@@ -24,7 +33,8 @@
       "unknown": "配置 352 Life 时发生未知错误。"
     },
     "abort": {
-      "already_configured": "该设备已配置。"
+      "already_configured": "该设备已配置。",
+      "reauth_successful": "重新认证成功。"
     }
   },
   "options": {

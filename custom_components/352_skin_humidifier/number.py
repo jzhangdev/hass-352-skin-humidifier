@@ -10,9 +10,15 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+try:
+    from homeassistant.exceptions import HomeAssistantError
+except ImportError:  # pragma: no cover - lightweight unit test fallback
+    class HomeAssistantError(RuntimeError):
+        pass
+
 from .api import SkinHumidifierCoordinator
 from .const import DOMAIN, WIND_SPEED_KEYS
-from .tsl import extract_property_value
+from .tsl import coerce_number, extract_property_value
 
 
 async def async_setup_entry(
@@ -56,19 +62,20 @@ class ThreeFiveTwoWindSpeedNumber(CoordinatorEntity[SkinHumidifierCoordinator], 
     def _props(self) -> dict[str, Any]:
         return self.coordinator.data.properties if self.coordinator.data is not None else {}
 
-    def _wind_speed_key(self) -> str:
+    def _wind_speed_key(self) -> str | None:
         spec = self.coordinator.schema.wind_speed_spec()
         if spec is not None:
             return spec.identifier
-        return (
-            self.coordinator.schema.resolve_key(WIND_SPEED_KEYS, self._props(), rw_only=True, default="WindSpeed")
-            or "WindSpeed"
+        return self.coordinator.schema.resolve_key(
+            WIND_SPEED_KEYS, self._props(), rw_only=True, default="WindSpeed"
         )
 
     @property
     def native_value(self) -> float | None:
-        val = extract_property_value(self._props(), self._wind_speed_key(), *WIND_SPEED_KEYS)
-        if isinstance(val, (int, float)):
+        key = self._wind_speed_key()
+        candidates = (key, *WIND_SPEED_KEYS) if key else WIND_SPEED_KEYS
+        val = coerce_number(extract_property_value(self._props(), *candidates))
+        if val is not None:
             return float(val)
         return None
 
@@ -89,6 +96,8 @@ class ThreeFiveTwoWindSpeedNumber(CoordinatorEntity[SkinHumidifierCoordinator], 
 
     async def async_set_native_value(self, value: float) -> None:
         key = self._wind_speed_key()
+        if key is None:
+            raise HomeAssistantError("Device TSL does not expose a writable wind speed property")
         spec = self.coordinator.schema.wind_speed_spec()
         if spec is not None:
             coerced: int | float = spec.coerce_numeric(value)

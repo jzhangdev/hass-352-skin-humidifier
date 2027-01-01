@@ -15,6 +15,15 @@
         "data": {
           "device_id": "Device"
         }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate 352 Life",
+        "description": "Your 352 Life session expired. Re-enter your account credentials to continue.",
+        "data": {
+          "username": "352 username",
+          "password": "352 password",
+          "area": "Country or area code"
+        }
       }
     },
     "error": {
@@ -24,7 +33,8 @@
       "unknown": "Unexpected error while setting up 352 Life."
     },
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "reauth_successful": "Reauthentication was successful."
     }
   },
   "options": {

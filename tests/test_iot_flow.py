@@ -22,7 +22,11 @@ update = types.ModuleType('homeassistant.helpers.update_coordinator')
 
 
 class DataUpdateCoordinator:
-    pass
+    def __init__(self, *args, **kwargs):
+        self.base_shutdown_called = False
+
+    async def async_shutdown(self):
+        self.base_shutdown_called = True
 
 
 update.DataUpdateCoordinator = DataUpdateCoordinator
@@ -174,6 +178,88 @@ async def main():
     assert st.properties['PowerSwitch']['value'] == 1
     assert persisted and persisted[-1]['iot_token'] == 'iot-new'
     print('kicked session re-login ok', len(kicked_session.calls))
+
+    # 5. Verify concurrent reauthenticate lock prevents double refresh
+    lock_session = Session()
+    lock_session.responses = [
+        Response(200, {'code': 200, 'data': {'iotToken': 'iot-shared', 'refreshToken': 'ref-shared', 'identityId': 'id-1', 'iotTokenExpire': '3600'}}),
+    ]
+    lock_client = api.IoTApiClient(lock_session, {
+        'iot_token': 'stale-tok',
+        'iot_refresh_token': 'ref-1',
+        'iot_identity_id': 'id-1',
+        'iot_app_key': 'app',
+        'iot_app_secret': 'secret',
+    })
+    t1, t2 = await asyncio.gather(
+        lock_client.reauthenticate(failed_token='stale-tok'),
+        lock_client.reauthenticate(failed_token='stale-tok'),
+    )
+    assert t1 == 'iot-shared' and t2 == 'iot-shared' and len(lock_session.calls) == 1
+    print('concurrent reauth lock ok')
+
+    # 6. Verify OpenAccount string code "1", pagination, productInfo merge, and items envelope
+    page_session = Session()
+    page1_rows = [{'productInfo': {'deviceId': f'dev-{i}', 'deviceName': f'DN-{i}', 'productKey': 'pk'}, 'iotId': f'iot-{i}'} for i in range(50)]
+    page2_rows = [{'productInfo': {'deviceId': 'dev-50', 'deviceName': 'DN-50', 'productKey': 'pk'}, 'iotId': 'iot-50'}]
+    page_session.responses = [
+        Response(200, {'data': {'code': '1', 'data': {'loginSuccessResult': {'sid': 'oa-str-code'}}}}),
+        Response(200, {'code': 200, 'data': {'iotToken': 'iot-p', 'refreshToken': 'ref-p', 'identityId': 'id-p', 'iotTokenExpire': '3600'}}),
+        Response(200, {'code': 200, 'data': {'total': 51, 'data': page1_rows}}),
+        Response(200, {'code': 200, 'data': {'total': 51, 'data': page2_rows}}),
+    ]
+    p_client = api.IoTApiClient(page_session, {'iot_app_key': 'app', 'iot_app_secret': 'secret'})
+    all_devs = await p_client.authenticate_and_discover('access-p')
+    assert len(all_devs) == 51 and all_devs[0]['device_id'] == 'dev-0' and all_devs[-1]['iot_id'] == 'iot-50'
+    assert api.DeviceStatusResponse(data={'items': {'PowerSwitch': 1}}).properties['PowerSwitch'] == 1
+    print('pagination and productInfo merge ok', len(all_devs))
+
+    # 7. Verify LegacyApiClient raises on top-level and nested error envelopes
+    leg_session = Session()
+    leg_session.responses = [
+        Response(200, {'code': 500, 'message': 'device offline'}),
+        Response(200, {'code': 401, 'message': 'invalid token'}),
+        Response(200, {'data': {'code': 401, 'message': 'nested invalid token'}}),
+    ]
+    leg = api.LegacyApiClient(leg_session, {'token': 't1', 'device_id': 'd1'})
+    try:
+        await leg.set_properties({'PowerSwitch': 1})
+        raise AssertionError('expected IoTApiError')
+    except api.IoTApiError:
+        pass
+    try:
+        await leg.get_state()
+        raise AssertionError('expected IoTAuthenticationError')
+    except api.IoTAuthenticationError:
+        pass
+    try:
+        await leg.get_state()
+        raise AssertionError('expected nested IoTAuthenticationError')
+    except api.IoTAuthenticationError:
+        pass
+    print('legacy error validation ok')
+
+    # 8. Verify repeated HTTP 401 raises IoTAuthenticationError, nested properties unwrap, and base async_shutdown called
+    rep_session = Session()
+    rep_session.responses = [
+        Response(401, {'message': 'unauthorized'}),
+        Response(200, {'code': 200, 'data': {'iotToken': 'iot-retry', 'refreshToken': 'ref-2', 'identityId': 'id-1', 'iotTokenExpire': '3600'}}),
+        Response(401, {'message': 'still unauthorized'}),
+    ]
+    rep_client = api.IoTApiClient(rep_session, {
+        'iot_token': 'old', 'iot_refresh_token': 'ref-1', 'iot_identity_id': 'id-1',
+        'iot_app_key': 'app', 'iot_app_secret': 'secret', 'iot_id': 'dev-1',
+    })
+    try:
+        await rep_client.get_state()
+        raise AssertionError('expected IoTAuthenticationError after repeated HTTP 401')
+    except api.IoTAuthenticationError:
+        pass
+    assert api.DeviceStatusResponse(data={'data': {'properties': {'PowerSwitch': 1}}}).properties['PowerSwitch'] == 1
+    coord = api.SkinHumidifierCoordinator(None, {'transport': 'iot_api', 'iot_id': 'dev-1'})
+    await coord.async_shutdown()
+    assert coord.base_shutdown_called is True
+    print('repeated 401, nested properties, and base shutdown ok')
 
 
 asyncio.run(main())

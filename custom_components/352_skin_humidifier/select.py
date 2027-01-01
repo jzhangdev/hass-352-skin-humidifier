@@ -10,9 +10,15 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+try:
+    from homeassistant.exceptions import HomeAssistantError
+except ImportError:  # pragma: no cover - lightweight unit test fallback
+    class HomeAssistantError(RuntimeError):
+        pass
+
 from .api import SkinHumidifierCoordinator
 from .const import AIR_PURIFIER_MODES, DOMAIN, HUMIDIFIER_MODES, WORK_MODE_KEYS
-from .tsl import extract_property_value
+from .tsl import coerce_number, extract_property_value
 
 
 async def async_setup_entry(
@@ -62,22 +68,27 @@ class ThreeFiveTwoWorkModeSelect(CoordinatorEntity[SkinHumidifierCoordinator], S
     def _props(self) -> dict[str, Any]:
         return self.coordinator.data.properties if self.coordinator.data is not None else {}
 
-    def _work_mode_key(self) -> str:
-        return (
-            self.coordinator.schema.resolve_key(WORK_MODE_KEYS, self._props(), rw_only=True, default="WorkMode")
-            or "WorkMode"
+    def _work_mode_key(self) -> str | None:
+        return self.coordinator.schema.resolve_key(
+            WORK_MODE_KEYS, self._props(), rw_only=True, default="WorkMode"
         )
 
     @property
     def current_option(self) -> str | None:
-        val = extract_property_value(self._props(), self._work_mode_key(), *WORK_MODE_KEYS)
-        if isinstance(val, (int, float)) and float(val).is_integer():
-            return self._value_to_mode.get(int(val))
+        key = self._work_mode_key()
+        candidates = (key, *WORK_MODE_KEYS) if key else WORK_MODE_KEYS
+        val = extract_property_value(self._props(), *candidates)
+        num = coerce_number(val)
+        if num is not None and float(num).is_integer():
+            return self._value_to_mode.get(int(num))
         if isinstance(val, str) and val in self._mode_to_value:
             return val
         return None
 
     async def async_select_option(self, option: str) -> None:
+        key = self._work_mode_key()
+        if key is None:
+            raise HomeAssistantError("Device TSL does not expose a writable work mode property")
         if option not in self._mode_to_value:
             raise ValueError(f"Unsupported work mode: {option}")
-        await self.coordinator.async_set_properties({self._work_mode_key(): self._mode_to_value[option]})
+        await self.coordinator.async_set_properties({key: self._mode_to_value[option]})
