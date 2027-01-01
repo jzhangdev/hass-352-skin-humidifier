@@ -20,27 +20,16 @@ HASS_352_IOT_APP_SECRET=<aliyun_iot_app_secret>
 
 ## Config
 
-The preferred setup is through Settings -> Devices & services -> Add integration -> 352 Life.
-Enter the 352 username and password. The integration calls `https://app.352air.com/api/v1/enduser/login`,
-discovers legacy Wi-Fi devices if present, and falls back to the Aliyun OpenAccount + IoT path
-(`/uc/listBindingByAccount`) automatically. Entry options still allow overriding `iot_app_key` /
-`iot_app_secret` per config entry.
+Set up through **Settings -> Devices & services -> Add integration -> 352 Life**.
+Enter your 352 username and password. The integration calls `https://app.352air.com/api/v1/enduser/login`,
+discovers both legacy Wi-Fi devices and Aliyun IoT devices (`/uc/listBindingByAccount`) automatically,
+and loads each device's TSL schema (`/thing/tsl/get`) to expose the appropriate humidifier, fan,
+wind speed number, work mode select, switch, and sensor entities. Entry options allow overriding
+`iot_app_key` / `iot_app_secret` per config entry, and expired sessions trigger a Home Assistant
+reauthentication flow.
 
-`configuration.yaml`
-
-```yaml
-humidifier:
-  - platform: 352_skin_humidifier
-    name: 352 Skin Humidifier
-    device_id:
-    token:
-
-template:
-  - sensor:
-    - name: Temperature
-      unit_of_measurement: "°C"
-      state: "{{ state_attr('humidifier.352_skin_humidifier', 'current_temperature')}}"
-```
+> Legacy YAML setup is only kept for backwards compatibility and requires a valid legacy `device_id`
+> and `token` (or `username` + `password` with `HASS_352_ACCOUNT_APP_ID` set). UI Config Flow is strongly recommended.
 
 ## License
 

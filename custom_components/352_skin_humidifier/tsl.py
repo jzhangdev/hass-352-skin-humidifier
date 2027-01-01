@@ -12,21 +12,22 @@ from .const import (
     HUMIDIFIER_PRODUCT_KEYS,
     MAX_HUMIDITY,
     MIN_HUMIDITY,
+    NON_HUMIDIFIER_PRODUCT_KEYS,
     POWER_SWITCH_KEYS,
     TARGET_HUMIDITY_KEYS,
     WIND_SPEED_KEYS,
     WORK_MODE_KEYS,
 )
 
-# Property identifiers that should never be auto-exposed as generic TSL switches.
+# Property identifiers that should never be auto-exposed as generic TSL switches
+# (matched case-insensitively).
 _EXCLUDED_DYNAMIC_SWITCH_PREFIXES = (
     "_",
-    "Reset",
-    "Research",
-    "FilterReset",
-    "OTA",
-    "WIFI_",
-    "WiFI_",
+    "reset",
+    "research",
+    "filterreset",
+    "ota",
+    "wifi_",
 )
 _EXCLUDED_DYNAMIC_SWITCH_NAMES = {
     "ProductLinkage",
@@ -45,6 +46,55 @@ _EXCLUDED_DYNAMIC_SWITCH_SUBSTRINGS = (
     "shortage",
     "fake",
 )
+
+
+_FALSE_STRINGS = frozenset({"0", "false", "off", "no", "n", ""})
+_TRUE_STRINGS = frozenset({"1", "true", "on", "yes", "y"})
+
+
+def coerce_bool(value: Any) -> bool | None:
+    """Safely convert scalar/string property values to bool (e.g. '0' -> False)."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in _FALSE_STRINGS:
+            return False
+        if low in _TRUE_STRINGS:
+            return True
+        try:
+            return float(low) != 0.0
+        except ValueError:
+            return None
+    return None
+
+
+def coerce_number(value: Any) -> int | float | None:
+    """Safely convert scalar or numeric string values to int/float; reject bool/dict/invalid."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value:  # NaN
+            return None
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            fval = float(text)
+        except ValueError:
+            return None
+        if fval != fval:  # NaN
+            return None
+        return int(fval) if fval.is_integer() else fval
+    return None
 
 
 def extract_property_value(properties: dict[str, Any], *names: str) -> Any:
@@ -296,15 +346,21 @@ class DeviceSchema:
         rw_only: bool = True,
         default: str | None = None,
     ) -> str | None:
-        """Resolve the exact property identifier from TSL first, then runtime properties."""
+        """Resolve the exact property identifier from TSL first, then runtime properties.
+
+        When TSL is loaded and ``rw_only=True``, only properties explicitly marked
+        writable in TSL are returned so read-only properties are never misclassified.
+        """
         spec = self.find_spec(candidates, rw_only=rw_only)
         if spec is not None:
             return spec.identifier
 
+        if self.has_tsl and rw_only:
+            return None
+
         if runtime_props:
             for candidate in candidates:
                 if candidate in runtime_props:
-                    # If TSL is loaded and explicitly marks this key read-only, skip for writes.
                     tsl_spec = self.get_spec(candidate)
                     if rw_only and tsl_spec is not None and not tsl_spec.is_writable:
                         continue
@@ -434,7 +490,7 @@ class DeviceSchema:
             low = spec.identifier.lower()
             if low in excluded_lower:
                 continue
-            if any(spec.identifier.startswith(prefix) for prefix in _EXCLUDED_DYNAMIC_SWITCH_PREFIXES):
+            if any(low.startswith(prefix) for prefix in _EXCLUDED_DYNAMIC_SWITCH_PREFIXES):
                 continue
             if any(token in low for token in _EXCLUDED_DYNAMIC_SWITCH_SUBSTRINGS):
                 continue
@@ -448,22 +504,36 @@ class DeviceSchema:
         config: dict[str, Any],
         runtime_props: dict[str, Any] | None = None,
     ) -> bool:
-        """Determine whether this 352 device has humidification capabilities."""
+        """Determine whether this 352 device has controllable humidification capabilities."""
         if self.target_humidity_spec() is not None:
             return True
-        if any(self.get_spec(k) is not None for k in HUMIDIFIER_INDICATOR_KEYS):
-            return True
+        product_key = str(config.get("product_key") or "")
+        if self.has_tsl:
+            # When TSL is loaded, require a writable power or humidification control
+            # rather than exposing a write entity purely from read-only telemetry.
+            has_writable_hum_control = any(
+                (spec := self.get_spec(k)) is not None and spec.is_writable
+                for k in ("HumidificationSwitch", "humidificationSwitch", "AirDringMode", "AirDryingMode")
+            )
+            if has_writable_hum_control:
+                return True
+            if product_key in HUMIDIFIER_PRODUCT_KEYS and self.power_switch_spec() is not None:
+                return True
+            return False
         if runtime_props and any(k in runtime_props for k in HUMIDIFIER_INDICATOR_KEYS):
             return True
-        product_key = str(config.get("product_key") or "")
         if product_key in HUMIDIFIER_PRODUCT_KEYS:
             return True
+        if product_key in NON_HUMIDIFIER_PRODUCT_KEYS:
+            return False
         product_name = str(config.get("product_name") or config.get("name") or "").lower()
         if "加湿" in product_name or "humidifier" in product_name:
             return True
-        # Preserve backwards compatibility if the device was offline / no properties yet
-        # and has no conflicting non-humidifier signals (like WindSpeed-only purifier).
-        if not self.has_tsl and not runtime_props:
+        if any(tok in product_name for tok in ("净化器", "净水器", "消毒机", "purifier", "cooler")):
+            return False
+        # Preserve backwards compatibility if an unknown legacy humidifier was
+        # offline with no properties yet.
+        if not runtime_props:
             return True
         return False
 

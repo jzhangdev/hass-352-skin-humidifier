@@ -17,13 +17,28 @@ PLATFORMS = [
 ]
 
 
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the integration when options are updated."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a discovered 352 device from a config entry."""
-    coordinator = SkinHumidifierCoordinator(hass, {**entry.data, **entry.options}, config_entry=entry)
-    await coordinator.async_setup()
-    await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    coordinator = SkinHumidifierCoordinator(
+        hass,
+        {**entry.data, **entry.options},
+        config_entry=entry,
+    )
+    try:
+        await coordinator.async_setup()
+        await coordinator.async_config_entry_first_refresh()
+        entry.runtime_data = coordinator
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        entry.runtime_data = None
+        await coordinator.async_shutdown()
+        raise
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
 

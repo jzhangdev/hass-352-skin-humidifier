@@ -12,6 +12,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 try:
+    from homeassistant.exceptions import HomeAssistantError
+except ImportError:  # pragma: no cover - lightweight unit test fallback
+    class HomeAssistantError(RuntimeError):
+        pass
+
+try:
     from homeassistant.util.percentage import (
         ordered_list_item_to_percentage,
         percentage_to_ordered_list_item,
@@ -45,7 +51,7 @@ except ImportError:  # pragma: no cover - lightweight unit test fallback
 
 from .api import SkinHumidifierCoordinator
 from .const import DOMAIN, POWER_SWITCH_KEYS, WIND_SPEED_KEYS
-from .tsl import extract_property_value
+from .tsl import coerce_bool, coerce_number, extract_property_value
 
 
 async def async_setup_entry(
@@ -88,33 +94,33 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         )
 
         features = FanEntityFeature.SET_SPEED
-        if hasattr(FanEntityFeature, "TURN_ON"):
-            features |= FanEntityFeature.TURN_ON
-        if hasattr(FanEntityFeature, "TURN_OFF"):
-            features |= FanEntityFeature.TURN_OFF
+        if self._power_key() is not None:
+            if hasattr(FanEntityFeature, "TURN_ON"):
+                features |= FanEntityFeature.TURN_ON
+            if hasattr(FanEntityFeature, "TURN_OFF"):
+                features |= FanEntityFeature.TURN_OFF
         self._attr_supported_features = features
 
     def _props(self) -> dict[str, Any]:
         return self.coordinator.data.properties if self.coordinator.data is not None else {}
 
-    def _power_key(self) -> str:
-        return (
-            self.coordinator.schema.resolve_key(POWER_SWITCH_KEYS, self._props(), rw_only=True, default="PowerSwitch")
-            or "PowerSwitch"
+    def _power_key(self) -> str | None:
+        return self.coordinator.schema.resolve_key(
+            POWER_SWITCH_KEYS, self._props(), rw_only=True, default="PowerSwitch"
         )
 
-    def _wind_speed_key(self) -> str:
+    def _wind_speed_key(self) -> str | None:
         spec = self.coordinator.schema.wind_speed_spec()
         if spec is not None:
             return spec.identifier
-        return (
-            self.coordinator.schema.resolve_key(WIND_SPEED_KEYS, self._props(), rw_only=True, default="WindSpeed")
-            or "WindSpeed"
+        return self.coordinator.schema.resolve_key(
+            WIND_SPEED_KEYS, self._props(), rw_only=True, default="WindSpeed"
         )
 
     def _raw_wind_speed(self) -> int | float | None:
-        val = extract_property_value(self._props(), self._wind_speed_key(), *WIND_SPEED_KEYS)
-        return val if isinstance(val, (int, float)) else None
+        key = self._wind_speed_key()
+        candidates = (key, *WIND_SPEED_KEYS) if key else WIND_SPEED_KEYS
+        return coerce_number(extract_property_value(self._props(), *candidates))
 
     def _speed_config(self) -> tuple[list[int] | None, tuple[int, int], int]:
         """Return (discrete_active_levels_or_None, (min_active, max_val), step)."""
@@ -128,7 +134,7 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
 
     @property
     def is_on(self) -> bool:
-        return bool(extract_property_value(self._props(), *POWER_SWITCH_KEYS))
+        return bool(coerce_bool(extract_property_value(self._props(), *POWER_SWITCH_KEYS)))
 
     @property
     def speed_count(self) -> int:
@@ -170,10 +176,14 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         if percentage <= 0:
             await self.async_turn_off()
             return
+        wind_key = self._wind_speed_key()
+        if wind_key is None:
+            raise HomeAssistantError("Device TSL does not expose a writable wind speed property")
         speed_val = self._percentage_to_speed_value(percentage)
-        items: dict[str, Any] = {self._wind_speed_key(): speed_val}
-        if not self.is_on:
-            items[self._power_key()] = 1
+        items: dict[str, Any] = {wind_key: speed_val}
+        power_key = self._power_key()
+        if not self.is_on and power_key is not None:
+            items[power_key] = 1
         await self.coordinator.async_set_properties(items)
 
     async def async_turn_on(
@@ -182,22 +192,32 @@ class ThreeFiveTwoFan(CoordinatorEntity[SkinHumidifierCoordinator], FanEntity):
         preset_mode: str | None = None,
         **kwargs: Any,
     ) -> None:
-        items: dict[str, Any] = {self._power_key(): 1}
+        power_key = self._power_key()
+        if power_key is None:
+            raise HomeAssistantError("Device TSL does not expose a writable power property")
+        items: dict[str, Any] = {power_key: 1}
         if percentage is not None and percentage > 0:
-            items[self._wind_speed_key()] = self._percentage_to_speed_value(percentage)
+            wind_key = self._wind_speed_key()
+            if wind_key is not None:
+                items[wind_key] = self._percentage_to_speed_value(percentage)
         await self.coordinator.async_set_properties(items)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.coordinator.async_set_properties({self._power_key(): 0})
+        power_key = self._power_key()
+        if power_key is None:
+            raise HomeAssistantError("Device TSL does not expose a writable power property")
+        await self.coordinator.async_set_properties({power_key: 0})
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         active_levels, speed_range, _ = self._speed_config()
         attrs: dict[str, Any] = {
-            "wind_speed_key": self._wind_speed_key(),
             "min_wind_speed": speed_range[0],
             "max_wind_speed": speed_range[1],
         }
+        wind_key = self._wind_speed_key()
+        if wind_key:
+            attrs["wind_speed_key"] = wind_key
         raw = self._raw_wind_speed()
         if raw is not None:
             attrs["wind_speed"] = raw

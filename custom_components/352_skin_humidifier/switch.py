@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import SkinHumidifierCoordinator
 from .const import DOMAIN
-from .tsl import extract_property_value
+from .tsl import coerce_bool, extract_property_value
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,9 +179,7 @@ class ThreeFiveTwoSwitch(CoordinatorEntity[SkinHumidifierCoordinator], SwitchEnt
             self._property_key,
             *self.entity_description.property_keys,
         )
-        if val is None:
-            return None
-        return bool(val)
+        return coerce_bool(val)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.async_set_properties({self._property_key: 1})

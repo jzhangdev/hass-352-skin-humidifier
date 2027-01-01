@@ -156,6 +156,40 @@ HUMIDIFIER_PRODUCT_KEYS: frozenset[str] = frozenset(
     }
 )
 
+# Known Aliyun productKeys for non-humidifier 352 devices (air/water purifiers)
+# so empty initial responses never misclassify them as humidifiers.
+NON_HUMIDIFIER_PRODUCT_KEYS: frozenset[str] = frozenset(
+    {
+        "a1TNKV3wr7I",  # Air_X83_PLUS
+        "a1VJw1Oud8X",  # G30_G45
+        "a1WBMd7RruJ",  # Air_Y109
+        "a1ZNpm4kF9H",  # Air_X88
+        "a1UZUJNPPSa",  # Air_X63 / Air_X66
+        "a12HMonUBUh",  # Air_X86_Pro
+        "a1BA5uGK6sf",  # Air_X86
+        "a16BtLvPGrE",  # Air_Y100
+        "a1Kyjc2ZdBQ",  # Air_X63_Pet
+        "a1L1JTVgreO",  # Air_X89C
+        "a1eg4FzfkZU",  # Q80
+        "a10n269QEvP",  # Air_Z120
+        "a1o2ZnhLc0x",  # Air_Z90
+        "a1Ak3NK5icw",  # Air_Z70
+        "a1agpspjsbU",  # Air_Z91
+        "a1gYFnlu4UC",  # Air_Z122
+        "a1FnudGno3k",  # Dr03
+        "a1Ktxpu7com",  # Dr10
+        "a1A09hhvpmQ",  # Purifier_S100
+        "a1HHQyBBOqh",  # Purifier_K10
+        "a1lAZKRrLWS",  # Purifier_S130
+        "a1oV1fokg3y",  # Purifier_S106
+        "a11S8Iz0VGN",  # Purifier_B425HC
+        "a1ixutwiNn7",  # Purifier_B420
+        "a1hA1xLgHeZ",  # PIPE_LINE / QB01
+    }
+)
+
+DEFAULT_HTTP_TIMEOUT_SECONDS = 15
+
 ENV_ACCOUNT_APP_ID = "HASS_352_ACCOUNT_APP_ID"
 ENV_IOT_APP_KEY = "HASS_352_IOT_APP_KEY"
 ENV_IOT_APP_SECRET = "HASS_352_IOT_APP_SECRET"

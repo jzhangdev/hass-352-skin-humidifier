@@ -51,6 +51,7 @@ def _install_ha_stubs() -> None:
 
     const.Platform = Platform
     const.EntityCategory = EntityCategory
+    const.EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"
     const.PERCENTAGE = "%"
     const.UnitOfTemperature = UnitOfTemperature
     const.UnitOfDensity = UnitOfDensity
@@ -100,6 +101,7 @@ def _install_ha_stubs() -> None:
 
     class HumidifierAction(StrEnum):
         HUMIDIFYING = "humidifying"
+        IDLE = "idle"
         OFF = "off"
 
     class HumidifierEntity:
@@ -326,6 +328,8 @@ async def main() -> None:
             {"identifier": "FilterErr_1", "name": "滤芯故障", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "正常", "1": "故障"}}},
             {"identifier": "WaterShortage", "name": "缺水报警", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "正常", "1": "缺水"}}},
             {"identifier": "ResetFilter_1", "name": "复位滤芯", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "无", "1": "复位"}}},
+            {"identifier": "resetLowerCase", "name": "小写复位", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "无", "1": "复位"}}},
+            {"identifier": "otaUpdateFlag", "name": "OTA标志", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "无", "1": "更新"}}},
             {"identifier": "_sys_flag", "name": "内部标志", "accessMode": "rw", "dataType": {"type": "bool", "specs": {"0": "0", "1": "1"}}},
         ]
     }
@@ -572,7 +576,85 @@ async def main() -> None:
     assert stepless_coord.sent[-1] == {"WindSpeed": 75}
     print("stepless wind speed ok")
 
-    # 8. Verify PLATFORMS includes all 6 platforms
+    # 8. Verify string boolean/numeric coercion, IDLE action, non-humidifier empty classification, and TSL rw strictness
+    assert tsl_mod.coerce_bool("0") is False
+    assert tsl_mod.coerce_bool("false") is False
+    assert tsl_mod.coerce_bool("1") is True
+    assert tsl_mod.coerce_number("55") == 55
+    assert tsl_mod.coerce_number({"bad": 1}) is None
+    assert tsl_mod.coerce_number(True) is None
+
+    str_props = {
+        "PowerSwitch": {"value": "0"},
+        "RelativeHumidity": {"value": "60"},
+        "targetHumidity": {"value": "55"},
+        "WindSpeed": {"value": "2"},
+        "PM25": {"value": "not-a-number"},
+        "ScreenSwitch": {"value": "0"},
+    }
+    str_coord = FakeCoordinator(
+        mods,
+        {"iot_id": "h301-str", "product_key": "a1eLtLlIKYR", "product_name": "H301"},
+        str_props,
+        tsl_payload=h301_tsl,
+    )
+    str_entry = FakeEntry("H301", "352:h301-str", str_coord)
+    str_hums, str_sws, str_sens = [], [], []
+    await hum_mod.async_setup_entry(None, str_entry, str_hums.extend)
+    await sw_mod.async_setup_entry(None, str_entry, str_sws.extend)
+    await sen_mod.async_setup_entry(None, str_entry, str_sens.extend)
+    assert str_hums[0]._attr_is_on is False, "String '0' must be coerced to False"
+    assert str_hums[0]._attr_current_humidity == 60
+    assert str_hums[0]._attr_target_humidity == 55
+    # Turn on with current_humidity (60) >= target_humidity (55) -> IDLE
+    str_props["PowerSwitch"] = {"value": "1"}
+    str_hums[0]._sync_from_data(str_coord.data)
+    assert str_hums[0]._attr_is_on is True
+    assert str_hums[0]._attr_action == sys.modules["homeassistant.components.humidifier.const"].HumidifierAction.IDLE
+    str_sw_map = {e.entity_description.key: e for e in str_sws}
+    assert str_sw_map["screen_switch"].is_on is False
+    str_sen_map = {e.entity_description.key: e for e in str_sens}
+    assert str_sen_map["pm25"].native_value is None
+
+    # Non-humidifier productKey with empty props and no TSL must not create humidifier
+    empty_schema = tsl_mod.DeviceSchema()
+    assert empty_schema.is_humidifier_device({"product_key": "a1BA5uGK6sf", "product_name": "X86"}, {}) is False
+    assert empty_schema.is_humidifier_device({"product_key": "a1eLtLlIKYR", "product_name": "H301"}, {}) is True
+
+    # When TSL is loaded, rw_only=True must return None even when a default is provided
+    assert h301_coord.schema.resolve_key(("NonExistentTslKey",), {"NonExistentTslKey": 1}, rw_only=True, default="Fallback") is None
+
+    # Read-only TSL with SetHumidity="r" and surplusWater="r" must NOT classify as writable humidifier
+    ro_tsl = {
+        "properties": [
+            {"identifier": "SetHumidity", "accessMode": "r", "dataType": {"type": "int", "specs": {"min": "30", "max": "80"}}},
+            {"identifier": "surplusWater", "accessMode": "r", "dataType": {"type": "int", "specs": {"min": "0", "max": "100"}}},
+            {"identifier": "WindSpeed", "accessMode": "r", "dataType": {"type": "int", "specs": {"min": "1", "max": "5"}}},
+        ]
+    }
+    ro_schema = tsl_mod.DeviceSchema.from_tsl_payload(ro_tsl)
+    assert ro_schema.is_humidifier_device({"product_key": "unknown"}, {"SetHumidity": 50, "surplusWater": 80}) is False
+    assert ro_schema.has_wind_speed_control({"WindSpeed": 2}) is False
+    assert ro_schema.resolve_key(("SetHumidity",), {"SetHumidity": 50}, rw_only=True, default="SetHumidity") is None
+    # Directly instantiating SkinHumidifier on a read-only TSL must refuse writes instead of writing default keys
+    ro_coord = FakeCoordinator(mods, {"iot_id": "ro-iot", "product_key": "a1eLtLlIKYR"}, {"SetHumidity": 50}, tsl_payload=ro_tsl)
+    ro_hum = hum_mod.SkinHumidifier(ro_coord, "RO Humidifier")
+    try:
+        await ro_hum.async_set_humidity(55)
+        raise AssertionError("expected error when TSL has no writable target humidity")
+    except hum_mod.HomeAssistantError:
+        pass
+    assert not ro_coord.sent
+
+    # MQTT validation rejects missing product_key/device_name with ValueError
+    try:
+        api.MqttClient({})
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+    print("string coercion, idle action, and strict TSL checks ok")
+
+    # 9. Verify PLATFORMS includes all 6 platforms
     assert len(mods["__init__"].PLATFORMS) == 6
     print("all control tests ok")
 

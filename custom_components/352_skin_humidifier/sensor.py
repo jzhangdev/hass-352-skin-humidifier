@@ -30,7 +30,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import SkinHumidifierCoordinator
 from .const import DOMAIN, HUMIDITY_KEYS, PM25_KEYS, TEMPERATURE_KEYS, WIND_SPEED_KEYS
-from .tsl import extract_property_value
+from .tsl import coerce_number, extract_property_value
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -223,8 +223,8 @@ class ThreeFiveTwoSensor(CoordinatorEntity[SkinHumidifierCoordinator], SensorEnt
         if self.entity_description.key in ("finished_water_tds", "raw_water_tds"):
             if str(val).strip() in ("", "65535"):
                 return None
-            try:
-                return int(float(val))
-            except (TypeError, ValueError):
-                return None
+            num = coerce_number(val)
+            return int(num) if num is not None else None
+        if self.entity_description.state_class == SensorStateClass.MEASUREMENT:
+            return coerce_number(val)
         return val
